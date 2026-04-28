@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudeco-waste
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloudeco-waste
+  template:
+    metadata:
+      labels:
+        app: cloudeco-waste
+    spec:
+      # Pod-level security context. Mirrors the `USER appuser` (UID 1000) line
+      # in the Dockerfile so the cluster also rejects the container if some
+      # future image accidentally drops back to root.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+      - name: cloudeco-waste
+        image: us-central1-docker.pkg.dev/cloudeco-waste/cloudeco-repo/cloudeco-waste:latest
+        # Container-level hardening that pairs with the non-root image.
+        # `allowPrivilegeEscalation: false` blocks setuid binaries from
+        # gaining elevated privileges; `capabilities.drop: ["ALL"]` strips
+        # the Linux capabilities the kernel grants by default.
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+          capabilities:
+            drop: ["ALL"]
+        ports:
+        - containerPort: 8000
+        # requests == limits => Guaranteed QoS class.
+        # Burstable QoS lets the kernel throttle/move the pod when neighbours
+        # need CPU, which produces noisy benchmarks. Guaranteed QoS gives a
+        # stable, dedicated core.
+        resources:
+          requests:
+            cpu: "1"
+            memory: "2Gi"
+          limits:
+            cpu: "1"
+            memory: "2Gi"
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          failureThreshold: 3
+          timeoutSeconds: 2
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 20
